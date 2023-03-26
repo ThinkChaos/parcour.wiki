@@ -1,0 +1,513 @@
+
+<!DOCTYPE html>
+<html>
+	<head>
+		<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+		<title>jobgroup: Go Coverage Report</title>
+		<style>
+			body {
+				background: black;
+				color: rgb(80, 80, 80);
+			}
+			body, pre, #legend span {
+				font-family: Menlo, monospace;
+				font-weight: bold;
+			}
+			#topbar {
+				background: black;
+				position: fixed;
+				top: 0; left: 0; right: 0;
+				height: 42px;
+				border-bottom: 1px solid rgb(80, 80, 80);
+			}
+			#content {
+				margin-top: 50px;
+			}
+			#nav, #legend {
+				float: left;
+				margin-left: 10px;
+			}
+			#legend {
+				margin-top: 12px;
+			}
+			#nav {
+				margin-top: 10px;
+			}
+			#legend span {
+				margin: 0 5px;
+			}
+			.cov0 { color: rgb(192, 0, 0) }
+.cov1 { color: rgb(128, 128, 128) }
+.cov2 { color: rgb(116, 140, 131) }
+.cov3 { color: rgb(104, 152, 134) }
+.cov4 { color: rgb(92, 164, 137) }
+.cov5 { color: rgb(80, 176, 140) }
+.cov6 { color: rgb(68, 188, 143) }
+.cov7 { color: rgb(56, 200, 146) }
+.cov8 { color: rgb(44, 212, 149) }
+.cov9 { color: rgb(32, 224, 152) }
+.cov10 { color: rgb(20, 236, 155) }
+
+		</style>
+	</head>
+	<body>
+		<div id="topbar">
+			<div id="nav">
+				<select id="files">
+				
+				<option value="file0">github.com/ThinkChaos/parcour/jobgroup/jobNotStartedError.go (25.0%)</option>
+				
+				<option value="file1">github.com/ThinkChaos/parcour/jobgroup/jobgroup.go (100.0%)</option>
+				
+				<option value="file2">github.com/ThinkChaos/parcour/jobgroup/maxConcurrency.go (100.0%)</option>
+				
+				<option value="file3">github.com/ThinkChaos/parcour/jobgroup/withContext.go (100.0%)</option>
+				
+				<option value="file4">github.com/ThinkChaos/parcour/jobgroup/withParent.go (100.0%)</option>
+				
+				</select>
+			</div>
+			<div id="legend">
+				<span>not tracked</span>
+			
+				<span class="cov0">not covered</span>
+				<span class="cov8">covered</span>
+			
+			</div>
+		</div>
+		<div id="content">
+		
+		<pre class="file" id="file0" style="display: none">package jobgroup
+
+import "fmt"
+
+// JobNotStartedError is returned when a job was never run.
+//
+// This usually indicates that the group's context ended before the job could start.
+type JobNotStartedError struct {
+        inner error
+}
+
+func newJobNotStartedError(inner error) *JobNotStartedError <span class="cov8" title="1">{
+        return &amp;JobNotStartedError{inner: inner}
+}</span>
+
+// Error implements `error`.
+func (e *JobNotStartedError) Error() string <span class="cov0" title="0">{
+        return fmt.Sprintf("job could not be started: %v", e.inner)
+}</span>
+
+// As implements the interface expected by `errors.As`.
+func (e *JobNotStartedError) As(target any) bool <span class="cov0" title="0">{
+        casted, ok := target.(**JobNotStartedError)
+        if !ok </span><span class="cov0" title="0">{
+                return false
+        }</span>
+
+        <span class="cov0" title="0">*casted = e
+
+        return true</span>
+}
+
+// Unwrap implements the interface expected by `errors.Unwrap`.
+func (e *JobNotStartedError) Unwrap() error <span class="cov8" title="1">{
+        return e.inner
+}</span>
+</pre>
+		
+		<pre class="file" id="file1" style="display: none">// Package jobgroup provides building blocks for structured concurrency, and composable concurrency patterns.
+package jobgroup
+
+//go:generate mockgen -source=jobgroup.go -destination jobgroup_mock_test.go -package jobgroup github.com/ThinkChaos/parcour/jobgroup JobGroup,jobGroup
+
+import (
+        "context"
+        "fmt"
+)
+
+// Job is a function that can run as part of a `JobGroup`.
+type Job = func(context.Context) error
+
+// JobGroup allows running a set of jobs and waiting for them to finish.
+//
+// This is meant to be a building block for structured concurrency, and
+// composable concurrency patterns.
+type JobGroup interface {
+        // Ctx returns the context used by all jobs of the group.
+        Ctx() context.Context
+
+        // Cancel cancels the group's context, signaling to jobs they should stop.
+        //
+        // Calling this function more than once has no effect.
+        Cancel()
+
+        // Close cancel's the group context and waits for all jobs.
+        // Errors returned from the jobs are discarded.
+        //
+        // Close must be called for each group.
+        // Calling this function more than once has no effect.
+        Close()
+
+        // Go starts a job as part of the group. It returns immediately, starting the
+        // job in another goroutine.
+        //
+        // If the job cannot make progress immediately, for example due to a
+        // concurrency limit. The job's goroutine blocks until it can advance.
+        Go(job Job)
+
+        // Wait blocks until all jobs of the group, and any child groups, are done.
+        //
+        // It returns all errors of jobs launched on the group directly.
+        // It also returns errors of any child group that was not handled by waiting on that group.
+        Wait() error
+
+        // private prevents the interface from being implemented outside this package.
+        private()
+}
+
+// jobGroup is the full interface a JobGroup is required to implement, including private methods.
+type jobGroup interface {
+        JobGroup
+
+        init(context.Context, JobGroup)
+
+        launch(*boundJob)
+
+        saveErr(error)
+}
+
+func downcastGroup(group JobGroup) jobGroup <span class="cov8" title="1">{
+        // `JobGroup` cannot be implemented outside of this package, and all types
+        // in this package that implement `JobGroup` also implement `jobGroup`.
+        casted, ok := group.(jobGroup)
+        if !ok </span><span class="cov8" title="1">{
+                panic(fmt.Sprintf("JobGroup does not implement private jobGroup interface: %T", group))</span>
+        }
+
+        <span class="cov8" title="1">return casted</span>
+}
+
+func initGroup(ctx context.Context, group jobGroup) jobGroup <span class="cov8" title="1">{
+        // Despite looking weird, passing `group` twice has a purpose:
+        //   - The receiver is always `*withContext`.
+        //   - The argument is the group that embeds the receiver. Of type `JobGroup`.
+        //     This is the value we want to recover later on since it's the
+        //     one that has any specific configuration.
+        group.init(ctx, group)
+
+        return group
+}</span>
+
+// toPtr is used to make pointer from a function's return value.
+// It saves writing a var/assignment.
+func toPtr[T any](val T) *T <span class="cov8" title="1">{ return &amp;val }</span>
+
+type boundJob struct {
+        group jobGroup
+        run   Job
+
+        cleanup func()
+}
+
+func bindJob(group jobGroup, userJob Job) *boundJob <span class="cov8" title="1">{
+        return &amp;boundJob{
+                group: group,
+                run:   userJob,
+
+                cleanup: func() </span>{<span class="cov8" title="1">}</span>, // simplifies `Defer`
+        }
+}
+
+func (j *boundJob) Main() <span class="cov8" title="1">{
+        defer j.cleanup()
+
+        ctx := j.group.Ctx()
+
+        _ = func() (rerr error) </span><span class="cov8" title="1">{ // use a func so we can defer `saveErr`
+                defer func() </span><span class="cov8" title="1">{
+                        if rerr != nil </span><span class="cov8" title="1">{
+                                // Only save the error on the group the user launched the job on.
+                                // Error will be propagated to its parent, if any, on `Cancel`.
+                                j.group.saveErr(rerr)
+                        }</span>
+                }()
+
+                <span class="cov8" title="1">if err := ctx.Err(); err != nil </span><span class="cov8" title="1">{
+                        return newJobNotStartedError(err)
+                }</span>
+
+                <span class="cov8" title="1">return j.run(ctx)</span>
+        }()
+}
+
+// Defer is used to defer cleanup for the job.
+//
+// The given function will be called even if the job doesn't fully lauch
+// due to the context being already done.
+func (j *boundJob) Defer(cleanup func()) <span class="cov8" title="1">{
+        prev := j.cleanup
+
+        j.cleanup = func() </span><span class="cov8" title="1">{
+                defer prev() // ensure it's actually called
+
+                cleanup()
+        }</span>
+}
+
+// Wrap adds logic to the job's run function.
+func (j *boundJob) Wrap(wrap func(userJob Job) Job) <span class="cov8" title="1">{
+        j.run = wrap(j.run)
+}</span>
+</pre>
+		
+		<pre class="file" id="file2" style="display: none">package jobgroup
+
+import (
+        "context"
+)
+
+// NoConcurrencyLimit is used to signify no concurrency limit should apply to the group.
+const NoConcurrencyLimit = 0
+
+var _ jobGroup = (*maxConcurrency)(nil)
+
+type maxConcurrency struct {
+        withParent
+
+        ch chan struct{}
+}
+
+// WithMaxConcurrency returns a new `JobGroup`, child of `parent`, that limits the number of concurrent jobs.
+//
+// If `max` is `NoConcurrencyLimit`, then a this function is equivalent to `WithParent`.
+// Note that the created group will still be subject to any concurrency limits of the parent group.
+func WithMaxConcurrency(parent JobGroup, max uint) JobGroup <span class="cov8" title="1">{
+        if max == NoConcurrencyLimit </span><span class="cov8" title="1">{
+                return WithParent(parent)
+        }</span>
+
+        <span class="cov8" title="1">return initGroup(parent.Ctx(), &amp;maxConcurrency{
+                withParent: newWithParent(parent),
+
+                ch: make(chan struct{}, max),
+        })</span>
+}
+
+func (g *maxConcurrency) Go(job Job) <span class="cov8" title="1">{
+        g.launch(bindJob(g, job))
+}</span>
+
+func (g *maxConcurrency) launch(job *boundJob) <span class="cov8" title="1">{
+        job.Wrap(func(userJob Job) Job </span><span class="cov8" title="1">{
+                return func(ctx context.Context) error </span><span class="cov8" title="1">{
+                        select </span>{
+                        case g.ch &lt;- struct{}{}:<span class="cov8" title="1">
+                                defer func() </span><span class="cov8" title="1">{ &lt;-g.ch }</span>()
+
+                                <span class="cov8" title="1">return userJob(ctx)</span>
+
+                        case &lt;-ctx.Done():<span class="cov8" title="1">
+                                return newJobNotStartedError(ctx.Err())</span>
+                        }
+                }
+        })
+
+        <span class="cov8" title="1">g.withParent.launch(job)</span>
+}
+</pre>
+		
+		<pre class="file" id="file3" style="display: none">package jobgroup
+
+import (
+        "context"
+        "errors"
+        "sync"
+
+        "github.com/ThinkChaos/parcour/zync"
+)
+
+type ctxKeyType struct{}
+
+var (
+        ctxKey = new(ctxKeyType) //nolint:gochecknoglobals
+
+        _ jobGroup = (*withContext)(nil)
+)
+
+// WithContext creates a `JobGroup` with the given context.
+// The group's context is a child of the given context to allow independent waiting and cancellation.
+//
+// If the given context is that of another `JobGroup`, the returned group will be
+// a child of the context's group.
+// This allows passing a `JobGroup` through functions that are not `JobGroup` aware.
+func WithContext(ctx context.Context) (JobGroup, context.Context) <span class="cov8" title="1">{
+        // Allow creating a child group from a parent's context.
+        if value := ctx.Value(ctxKey); value != nil </span><span class="cov8" title="1">{
+                if parent, ok := value.(jobGroup); ok </span><span class="cov8" title="1">{
+                        // Even if we find a parent, we cannot use `parent.Ctx()`:
+                        //   the user given context could be a subcontext.
+                        group := withParentAndContext(parent, ctx)
+
+                        return group, group.Ctx()
+                }</span>
+        }
+
+        <span class="cov8" title="1">group := initGroup(ctx, toPtr(newWithContext()))
+
+        return group, group.Ctx()</span>
+}
+
+type withContext struct {
+        wg     sync.WaitGroup
+        ctx    context.Context //nolint:containedctx
+        cancel context.CancelFunc
+        err    zync.Mutex[error]
+}
+
+func newWithContext() withContext <span class="cov8" title="1">{
+        return withContext{
+                wg:     sync.WaitGroup{},
+                ctx:    nil, // see init
+                cancel: nil, // see init
+                err:    zync.Mutex[error]{},
+        }
+}</span>
+
+func (g *withContext) private() {<span class="cov8" title="1">}</span>
+
+// Set `ctx` (and `cancel`) as a second step so we already have a stable address
+// that can be stored in the context.
+// If we did this from a function returning a `jobGroup` (no pointer), then the
+// address would change and the one in the context would point to an old value.
+// The alternative to `init` is always storing `jobGroup` as a pointer.
+func (g *withContext) init(ctx context.Context, selfWrapped JobGroup) <span class="cov8" title="1">{
+        ctx, g.cancel = context.WithCancel(ctx)
+
+        // Store `selfWrapped` so when recovered from the context, the `Go` method is the correct one,
+        // and we don't loose the specialties of the group.
+        g.ctx = context.WithValue(ctx, ctxKey, selfWrapped)
+}</span>
+
+func (g *withContext) Ctx() context.Context <span class="cov8" title="1">{
+        return g.ctx
+}</span>
+
+func (g *withContext) Cancel() <span class="cov8" title="1">{
+        g.cancel()
+}</span>
+
+func (g *withContext) Close() <span class="cov8" title="1">{
+        g.Cancel()
+
+        _ = g.Wait()
+}</span>
+
+func (g *withContext) Go(job Job) <span class="cov8" title="1">{
+        g.launch(bindJob(g, job))
+}</span>
+
+func (g *withContext) launch(job *boundJob) <span class="cov8" title="1">{
+        g.wg.Add(1)
+        job.Defer(g.wg.Done)
+
+        go job.Main()
+}</span>
+
+func (g *withContext) saveErr(err error) <span class="cov8" title="1">{
+        g.err.WithLock(func(gErr *error) </span><span class="cov8" title="1">{
+                *gErr = errors.Join(*gErr, err)
+        }</span>)
+}
+
+func (g *withContext) Wait() error <span class="cov8" title="1">{
+        g.wg.Wait()
+
+        var rerr error
+
+        g.err.WithLock(func(err *error) </span><span class="cov8" title="1">{
+                rerr = *err
+                *err = nil
+        }</span>)
+
+        <span class="cov8" title="1">return rerr</span>
+}
+</pre>
+		
+		<pre class="file" id="file4" style="display: none">package jobgroup
+
+import (
+        "context"
+)
+
+var _ jobGroup = (*withParent)(nil)
+
+// WithParent creates a `JobGroup` that is a child of the given group.
+//
+// Any jobs that are part of the returned group are also part of the parent.
+// Meaning the parent will also wait for any jobs part of the child group.
+func WithParent(parent JobGroup) JobGroup <span class="cov8" title="1">{
+        return withParentAndContext(parent, parent.Ctx())
+}</span>
+
+type withParent struct {
+        withContext
+
+        parent jobGroup
+}
+
+//nolint:golint // context as 2nd arg is fine here
+//revive:disable:context-as-argument
+func withParentAndContext(parent JobGroup, ctx context.Context) JobGroup <span class="cov8" title="1">{
+        return initGroup(ctx, toPtr(newWithParent(parent)))
+}</span>
+
+func newWithParent(parent JobGroup) withParent <span class="cov8" title="1">{
+        return withParent{
+                withContext: newWithContext(),
+
+                parent: downcastGroup(parent),
+        }
+}</span>
+
+func (g *withParent) Go(job Job) <span class="cov8" title="1">{
+        g.launch(bindJob(g, job))
+}</span>
+
+func (g *withParent) launch(job *boundJob) <span class="cov8" title="1">{
+        g.wg.Add(1)
+        job.Defer(g.wg.Done)
+
+        g.parent.launch(job)
+}</span>
+</pre>
+		
+		</div>
+	</body>
+	<script>
+	(function() {
+		var files = document.getElementById('files');
+		var visible;
+		files.addEventListener('change', onChange, false);
+		function select(part) {
+			if (visible)
+				visible.style.display = 'none';
+			visible = document.getElementById(part);
+			if (!visible)
+				return;
+			files.value = part;
+			visible.style.display = 'block';
+			location.hash = part;
+		}
+		function onChange() {
+			select(files.value);
+			window.scrollTo(0, 0);
+		}
+		if (location.hash != "") {
+			select(location.hash.substr(1));
+		}
+		if (!visible) {
+			select("file0");
+		}
+	})();
+	</script>
+</html>
